@@ -33,6 +33,8 @@ Guides are Markdown files in `_guides/`, published at `/guides/<slug>`, listed a
 ```
 python -I tools/guide.py queue --sync                                     # list & sync local topic queue
 python -I tools/guide.py next [--slug <slug>] [--reviewer codex|claude]   # draft -> fact-check -> preview -> draft PR
+python -I tools/guide.py publish <pr...>                                  # merge PR(s) -> deploy live -> ping IndexNow
+python -I tools/guide.py indexnow [urls...]                               # ping IndexNow for guides
 python -I tools/guide.py draft <slug> --topic "<the question>"            # research and draft one guide locally
 python -I tools/guide.py factcheck _guides/<slug>.md [--reviewer codex]   # adversarial fact-check against fetched sources
 python -I tools/guide.py new <slug> --title "<title>"                     # empty scaffold to write by hand

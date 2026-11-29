@@ -191,6 +191,23 @@ class FactCheckAndQueueTests(unittest.TestCase):
         specific = guide.select_next_topic(data, slug="second-up")
         self.assertEqual(specific["slug"], "second-up")
 
+    def test_indexnow_payload_and_key_file(self) -> None:
+        key_file = guide.SITE / f"{guide.INDEXNOW_KEY}.txt"
+        self.assertTrue(key_file.is_file(), f"missing {key_file}")
+        self.assertEqual(key_file.read_text(encoding="utf-8").strip(), guide.INDEXNOW_KEY)
+        payload = guide.build_indexnow_payload(["/guides/", "https://tallyfoot.com/guides/a", "/guides/"])
+        self.assertEqual(payload["host"], "tallyfoot.com")
+        self.assertEqual(payload["keyLocation"], f"https://tallyfoot.com/{guide.INDEXNOW_KEY}.txt")
+        self.assertEqual(payload["urlList"], ["https://tallyfoot.com/guides/", "https://tallyfoot.com/guides/a"])
+
+    def test_extract_guide_slugs_from_pr_files(self) -> None:
+        files = [
+            {"path": "_guides/apple-watch-daily-step-goal.md"},
+            {"path": "README.md"},
+            {"path": "_guides/notes.txt"},
+        ]
+        self.assertEqual(guide.extract_guide_slugs_from_pr_files(files), ["apple-watch-daily-step-goal"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -12,6 +12,9 @@ Someone who wants to see or keep a daily step count, usually on Apple Watch. The
 - Answer the question in the lede and the first section. A reader who stops there must have their answer.
 - Write only what you can back up. Every claim about watchOS, iOS, Apple Health, or another app needs a public page you fetched in this run, listed in `sources`. Drop any claim you could not confirm.
 - Every inline `https://` link in the body must also appear in `sources`. Prefer canonical public documentation URLs (not internal `.json` endpoints, regional `/en-euro/` URLs, or internal `tallyfoot.com` pages).
+- Mention competitor apps by name in plain text in the body (put their App Store URLs in `sources`, not inline `apps.apple.com` links).
+- Match the exact scope of your sources in `title`, `description`, and `lede` (for example, write "Apple lists Series 12 and Ultra 4" rather than "requires only" unless Apple explicitly states exclusivity).
+- When linking another tallyfoot.com guide via `relative_url`, refer to it by its title only — do not summarize its contents unless backed by an external source in `sources`.
 - Keep prose natural and direct: never repeat the exact same sentence verbatim across sections.
 - Remember watchOS 27's hardware boundary: Apple's built-in Steps complication requires Apple Watch Series 12 or Ultra 4 (and does not include a daily step goal ring or forgiving streaks). Earlier models still need a third-party app.
 - Claims about Tallyfoot come only from the verified product facts included below. Never invent a feature, number, or setting.

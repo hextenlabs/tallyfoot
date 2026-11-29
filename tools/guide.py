@@ -42,6 +42,9 @@ MIN_WORDS, MAX_WORDS = 500, 1500
 MAX_TITLE_LEN = 70
 MAX_TALLYFOOT_MENTIONS = 2
 STATIC_CT_FILES = ("index.html", "press.html", "apple-watch-step-counter.html", "guides/index.html")
+INDEXNOW_HOST = "tallyfoot.com"
+INDEXNOW_KEY = "afcdebadf7bcc8bfa1d9f8a2f3df7721"
+INDEXNOW_ENDPOINT = "https://api.indexnow.org/indexnow"
 BASH_FALLBACKS = (
     Path(r"C:\Program Files\Git\bin\bash.exe"),
     Path(r"C:\Program Files\Git\usr\bin\bash.exe"),
@@ -874,11 +877,9 @@ def cmd_next(args: argparse.Namespace) -> int:
 ---
 
 ### Publish after review
-Merge this PR to `main`, then deploy `tallyfoot.com`:
+Run once approved (marks ready, squash-merges, deploys `tallyfoot.com`, syncs queue, and pings IndexNow):
 ```powershell
-git -C C:\\Data\\Repos\\tallyfoot-site fetch origin main
-git -C C:\\Data\\Repos\\tallyfoot-site merge --ff-only origin/main
-& "C:\\Program Files\\Git\\bin\\bash.exe" C:\\Data\\Repos\\tallyfoot-site\\deploy.sh
+python -I C:\\Data\\Repos\\tallyfoot-site\\tools\\guide.py publish <PR_NUMBER>
 ```
 """
         pr_proc = subprocess.run(
@@ -890,12 +891,15 @@ git -C C:\\Data\\Repos\\tallyfoot-site merge --ff-only origin/main
             check=True,
         )
         pr_url = pr_proc.stdout.strip().splitlines()[-1].strip()
-        item["status"] = "pr-open"
-        item["pr_url"] = pr_url
-        item["last_run"] = datetime.date.today().isoformat()
-        item["factcheck_verdict"] = verdict
-        save_queue(qpath, data)
-    else:
+    if args.md_out:
+        Path(args.md_out).write_text(fc_report, encoding="utf-8")
+    if args.json_out:
+        Path(args.json_out).write_text(json.dumps(fc_result, indent=2) + "\n", encoding="utf-8")
+
+    if not args.skip_queue_save:
+        if pr_url:
+            item["status"] = "pr-open"
+            item["pr_url"] = pr_url
         item["last_run"] = datetime.date.today().isoformat()
         item["factcheck_verdict"] = verdict
         save_queue(qpath, data)
@@ -906,6 +910,138 @@ git -C C:\\Data\\Repos\\tallyfoot-site merge --ff-only origin/main
     if pr_url:
         print(f"Draft PR: {pr_url}")
     return 0 if verdict == "PASS" else 1
+
+
+def build_indexnow_payload(urls: list[str], key: str = INDEXNOW_KEY, host: str = INDEXNOW_HOST) -> dict:
+    clean: list[str] = []
+    for u in urls:
+        u = u.strip()
+        if not u:
+            continue
+        if u.startswith("/"):
+            u = f"https://{host}{u}"
+        if u not in clean:
+            clean.append(u)
+    return {
+        "host": host,
+        "key": key,
+        "keyLocation": f"https://{host}/{key}.txt",
+        "urlList": clean,
+    }
+
+
+def submit_indexnow(urls: list[str], key: str = INDEXNOW_KEY, host: str = INDEXNOW_HOST) -> tuple[int, str]:
+    payload = build_indexnow_payload(urls, key=key, host=host)
+    if not payload["urlList"]:
+        return 0, "no URLs to submit"
+    body = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        INDEXNOW_ENDPOINT,
+        data=body,
+        headers={"Content-Type": "application/json; charset=utf-8", "User-Agent": factcheck.UA},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return resp.status, resp.read().decode("utf-8", "replace").strip()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode("utf-8", "replace").strip()
+
+
+def cmd_indexnow(args: argparse.Namespace) -> int:
+    key_file = main_repo_root() / f"{INDEXNOW_KEY}.txt"
+    if not key_file.is_file():
+        print(f"IndexNow key file missing: {key_file}")
+        return 1
+    urls = list(args.urls)
+    if not urls:
+        urls = [
+            f"https://{INDEXNOW_HOST}/guides/",
+            f"https://{INDEXNOW_HOST}/apple-watch-step-counter",
+        ]
+        for f in sorted((main_repo_root() / "_guides").glob("*.md")):
+            urls.append(f"https://{INDEXNOW_HOST}/guides/{f.stem}")
+    status, msg = submit_indexnow(urls)
+    print(f"IndexNow HTTP {status} ({len(urls)} URLs){': ' + msg if msg else ''}")
+    return 0 if status in (200, 202) else 1
+
+
+def extract_guide_slugs_from_pr_files(files: list[dict]) -> list[str]:
+    slugs: list[str] = []
+    for entry in files:
+        p = Path(entry.get("path", ""))
+        if len(p.parts) == 2 and p.parts[0] == "_guides" and p.suffix == ".md":
+            slugs.append(p.stem)
+    return slugs
+
+
+def cmd_publish(args: argparse.Namespace) -> int:
+    repo_root = main_repo_root()
+    gh = find_cli("gh")
+    published_urls: list[str] = []
+    worktrees_to_remove: list[Path] = []
+
+    for pr_num in args.prs:
+        view = subprocess.run(
+            [gh, "pr", "view", str(pr_num), "--json", "number,state,isDraft,headRefName,files,url"],
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=True,
+        )
+        info = json.loads(view.stdout)
+        slugs = extract_guide_slugs_from_pr_files(info.get("files") or [])
+        state = info.get("state")
+        if state == "MERGED":
+            print(f"PR #{pr_num} already merged ({info.get('url')})")
+        elif state != "OPEN":
+            raise SystemExit(f"PR #{pr_num} is {state}; cannot publish")
+        else:
+            if info.get("isDraft"):
+                print(f"== marking PR #{pr_num} ready for review", file=sys.stderr)
+                subprocess.run([gh, "pr", "ready", str(pr_num)], cwd=str(repo_root), check=True)
+            print(f"== squash-merging PR #{pr_num}", file=sys.stderr)
+            subprocess.run(
+                [gh, "pr", "merge", str(pr_num), "--squash", "--delete-branch"],
+                cwd=str(repo_root),
+                check=True,
+            )
+        for slug in slugs:
+            published_urls.append(f"https://{INDEXNOW_HOST}/guides/{slug}")
+            wt = repo_root.parent / ".worktrees" / repo_root.name / f"guide-{slug}"
+            if wt.exists():
+                worktrees_to_remove.append(wt)
+
+    print("== updating main checkout", file=sys.stderr)
+    subprocess.run(["git", "-C", str(repo_root), "fetch", "origin", "main"], check=True)
+    subprocess.run(["git", "-C", str(repo_root), "merge", "--ff-only", "origin/main"], check=True)
+
+    for wt in worktrees_to_remove:
+        print(f"== removing merged worktree {wt}", file=sys.stderr)
+        subprocess.run(["git", "-C", str(repo_root), "worktree", "remove", "--force", str(wt)], check=False)
+
+    qpath = queue_path(args.queue)
+    if qpath.is_file():
+        data = load_queue(qpath)
+        if sync_queue_data(data, published_slugs_from_git(repo_root)):
+            save_queue(qpath, data)
+            print(f"synced {qpath}")
+
+    if not args.no_deploy:
+        bash = find_bash()
+        print("== deploying tallyfoot.com via deploy.sh", file=sys.stderr)
+        subprocess.run([bash, str(repo_root / "deploy.sh")], cwd=str(repo_root), check=True)
+
+    if not args.no_indexnow and published_urls:
+        urls = [f"https://{INDEXNOW_HOST}/guides/"] + published_urls
+        status, msg = submit_indexnow(urls)
+        print(f"IndexNow HTTP {status} ({len(urls)} URLs){': ' + msg if msg else ''}")
+        if status not in (200, 202):
+            print("warning: IndexNow ping did not return 200/202", file=sys.stderr)
+
+    print("Published:", ", ".join(published_urls) if published_urls else "main")
+    return 0
 
 
 def main() -> int:
@@ -955,7 +1091,21 @@ def main() -> int:
     p.add_argument("--fc-timeout", type=int, default=600)
     p.add_argument("--no-preview", action="store_true", help="skip deploy.sh --build-only preview build")
     p.add_argument("--no-pr", action="store_true", help="skip pushing branch and opening draft GitHub PR")
+    p.add_argument("--skip-queue-save", action="store_true", help="do not write queue.json (safe for parallel runs)")
+    p.add_argument("--md-out", help="optional path to save Markdown fact-check report")
+    p.add_argument("--json-out", help="optional path to save JSON fact-check verdict")
     p.set_defaults(func=cmd_next)
+
+    p = sub.add_parser("publish", help="merge approved guide PR(s), clean worktrees, deploy live, and ping IndexNow")
+    p.add_argument("prs", nargs="+", type=int, help="GitHub PR number(s) to publish")
+    p.add_argument("--queue", help="path to queue.json")
+    p.add_argument("--no-deploy", action="store_true", help="skip deploy.sh")
+    p.add_argument("--no-indexnow", action="store_true", help="skip IndexNow submission")
+    p.set_defaults(func=cmd_publish)
+
+    p = sub.add_parser("indexnow", help="notify Bing/Yandex/AI search engines via IndexNow")
+    p.add_argument("urls", nargs="*", help="URLs or /paths to submit (defaults to /guides/ and all guides)")
+    p.set_defaults(func=cmd_indexnow)
 
     args = parser.parse_args()
     return args.func(args)

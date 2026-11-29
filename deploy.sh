@@ -19,14 +19,16 @@ sha="$(git rev-parse --short HEAD)"
 if [ "$mode" = verify ]; then
   :
 elif [ "$mode" = preview ]; then
-  src=preview-src
-  out=preview-site
-  echo "== upload the working tree (tracked + untracked, not ignored) to $host"
+  tag="$(git rev-parse --abbrev-ref HEAD 2>/dev/null | tr -cs 'A-Za-z0-9._-' '-' | sed 's/^-//; s/-$//')"
+  [ -n "$tag" ] || tag="$sha"
+  src="preview-src-$tag"
+  out="preview-site-$tag"
+  echo "== upload the working tree (tracked + untracked, not ignored) to $host ($tag)"
   git ls-files -z -co --exclude-standard | while IFS= read -r -d '' f; do
     [ -e "$f" ] && printf '%s\0' "$f"
   done | tar --null -cf - -T - | ssh "$host" "
     set -e
-    rm -rf ~/tallyfoot/$src
+    rm -rf ~/tallyfoot/$src ~/tallyfoot/$out
     mkdir -p ~/tallyfoot/$src ~/tallyfoot/$out
     tar -x -C ~/tallyfoot/$src
   "
@@ -78,6 +80,7 @@ if [ "$mode" = preview ]; then
   rm -rf _preview
   mkdir -p _preview
   ssh "$host" "tar -C ~/tallyfoot/$out -cf - ." | tar -x -C _preview
+  ssh "$host" "rm -rf ~/tallyfoot/$src ~/tallyfoot/$out"
   echo "== check the build in _preview"
   python -I tools/check_site.py _preview
   echo "preview of working tree at $sha: ok (not published)"
