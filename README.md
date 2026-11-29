@@ -20,16 +20,22 @@ To build the working tree (including uncommitted files) without publishing, and 
 
 The build lands in `_preview/`.
 
+To check the live site (sitemap pages and all linked assets) without publishing:
+
+```
+./deploy.sh --verify-only
+```
+
 ## Guides
 
-Guides are Markdown files in `_guides/`, published at `/guides/<slug>`, listed at `/guides/` and in `sitemap.xml`. `tools/guide-brief.md` holds the house rules and the topic backlog.
+Guides are Markdown files in `_guides/`, published at `/guides/<slug>`, listed at `/guides/` and in `sitemap.xml`. `tools/guide-brief.md` holds the house rules.
 
 ```
-python tools/guide.py draft <slug> --topic "<the question>"   # claude researches and writes it
-python tools/guide.py new <slug> --title "<title>"            # empty scaffold to write by hand
-python tools/guide.py check                                   # lint every guide
+python -I tools/guide.py draft <slug> --topic "<the question>"   # claude researches and writes it
+python -I tools/guide.py new <slug> --title "<title>"            # empty scaffold to write by hand
+python -I tools/guide.py check [--verify-sources]                # lint every guide
 ```
 
-`draft` gives claude only web search and fetch, reads Tallyfoot claims from the app repo's `docs/store/listing.md` on `origin/main`, and lints the result. Read every draft and open its `sources` before committing: the lint cannot tell a true claim from a false one.
+`draft` gives claude only web search and fetch, reads Tallyfoot facts from the app repo's `docs/store/listing.md` on `origin/main` plus `support.md` and `privacy.md`, and lints the result. Read every draft and open its `sources` before committing: the lint cannot tell a true claim from a false one.
 
 Each guide gets its own App Store campaign token, `ct=guide-<slug>`.

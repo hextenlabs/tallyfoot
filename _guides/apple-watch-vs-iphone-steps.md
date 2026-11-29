@@ -5,6 +5,7 @@ description: Apple Watch and iPhone count steps separately. Apple Health merges 
 lede: Apple Watch and iPhone each count steps with their own sensors, so their numbers differ. Apple Health does not add the two together but merges them into one total, and where both devices recorded the same steps, the source ranked higher in the Data Sources and Access list for Steps takes priority.
 ct: guide-watch-vs-iphone
 date: 2026-11-25
+updated: 2026-11-28
 sources:
   - https://support.apple.com/en-us/108779
   - https://support.apple.com/en-us/105002
@@ -13,11 +14,11 @@ sources:
   - https://developer.apple.com/forums/thread/710937
   - https://developer.apple.com/forums/thread/772068
   - https://developer.apple.com/forums/thread/804047
-  - https://developer.apple.com/tutorials/data/documentation/healthkit/hkquantitytypeidentifier/stepcount.json
+  - https://developer.apple.com/documentation/healthkit/hkquantitytypeidentifier/stepcount
 ---
 ## The short answer
 
-Your Apple Watch and your iPhone both count steps, each on its own. Apple's developer documentation for step data says the system records step samples automatically on iPhone and on Apple Watch. That leaves Apple Health with two overlapping records of the same day.
+Your Apple Watch and your iPhone both count steps, each on its own. Apple's [developer documentation for step data](https://developer.apple.com/documentation/healthkit/hkquantitytypeidentifier/stepcount) says the system records step samples automatically on iPhone and on Apple Watch. That leaves Apple Health with two overlapping records of the same day.
 
 Health does not add them together, and it does not keep one device's day and discard the other's. It merges them. An Apple engineer [explained on the Apple Developer Forums](https://developer.apple.com/forums/thread/710937) that when someone has both an iPhone and an Apple Watch, data is collected on both, and the Health app relies on HealthKit's built-in source merging to turn the two streams into one estimate. Another Apple engineer [described the same process](https://developer.apple.com/forums/thread/772068) as de-duplicating data from different sources.
 
@@ -84,4 +85,4 @@ Third, if the watch seems to contribute nothing, confirm that Fitness Tracking i
 
 A step app can show a third number, and the reason is the same merge. According to the engineer in [the first forum thread](https://developer.apple.com/forums/thread/710937), an app that asks HealthKit for statistics gets the same merging Health uses. An app that reads the raw samples has to pick between overlapping ones itself and is unlikely to match. That is one reason a third-party count can differ from the Steps total in Health.
 
-If what you want is a step count on your watch face, see [How to put a step counter on your Apple Watch face]({{ "/apple-watch-step-counter" | relative_url }}). [Tallyfoot](STORE_URL) is one free option. Its App Store listing says it reads steps from Apple Health and your devices' motion sensors, and that it syncs between your own iPhone and Apple Watch.
+If you want a daily step goal ring on your watch face, see [How to put a step counter on your Apple Watch face]({{ "/apple-watch-step-counter" | relative_url }}). [Tallyfoot](STORE_URL) is our free app for Apple Watch and iPhone: it reads your merged step totals from Apple Health alongside your devices' motion sensors, syncs between your own iPhone and Apple Watch, and sends no data off your devices.

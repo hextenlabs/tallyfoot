@@ -454,11 +454,71 @@ main > section + section {
   }
 }
 
+.guide-meta {
+  margin-top: var(--s3);
+  color: var(--muted);
+  font-size: var(--t-small);
+}
+
 .guide-body > * + h2 {
   margin-top: var(--s5);
+}
+
+.guide-body h3 {
+  margin: var(--s4) 0 0;
+  font-size: var(--t-lede);
+  font-weight: 700;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+.guide-body h3 + p,
+.guide-body h3 + ul,
+.guide-body h3 + ol {
+  margin-top: var(--s2);
 }
 
 .guide-body > ol + p,
 .guide-body > ul + p {
   margin-top: var(--s3);
+}
+
+.guide-body table {
+  width: 100%;
+  max-width: 54em;
+  margin-top: var(--s4);
+  border-collapse: collapse;
+  font-size: var(--t-small);
+  line-height: 1.5;
+}
+
+.guide-body th,
+.guide-body td {
+  padding: var(--s2) var(--s3) var(--s2) 0;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--rule);
+}
+
+.guide-body th {
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.prose .guide-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-width: 40em;
+}
+
+.prose .guide-list li + li {
+  margin-top: var(--s4);
+}
+
+.prose .guide-list p {
+  margin-top: var(--s1);
+  color: var(--muted);
+  font-size: var(--t-small);
+  line-height: 1.45;
 }

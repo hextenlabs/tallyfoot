@@ -8,6 +8,7 @@ layout: null
   </url>
   <url>
     <loc>{{ "/apple-watch-step-counter" | absolute_url }}</loc>
+    <lastmod>2026-11-28</lastmod>
   </url>
   <url>
     <loc>{{ "/guides/" | absolute_url }}</loc>
@@ -15,7 +16,7 @@ layout: null
 {%- for g in site.guides %}
   <url>
     <loc>{{ g.url | absolute_url }}</loc>
-    <lastmod>{{ g.date | date: "%Y-%m-%d" }}</lastmod>
+    <lastmod>{{ g.updated | default: g.date | date: "%Y-%m-%d" }}</lastmod>
   </url>
 {%- endfor %}
   <url>

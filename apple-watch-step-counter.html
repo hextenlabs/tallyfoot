@@ -8,7 +8,7 @@ layout: null
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>How to put a step counter on your Apple Watch face — Tallyfoot</title>
-<meta name="description" content="How to add a daily step count complication to your Apple Watch face, why watch-face step counts refresh every ~15 minutes, and free apps with no subscription.">
+<meta name="description" content="How to add a step counter to your Apple Watch face, which models include watchOS 27's built-in Steps complication, and free apps with no subscription.">
 <link rel="canonical" href="https://tallyfoot.com/apple-watch-step-counter">
 <meta name="apple-itunes-app" content="app-id=6830231859">
 <meta name="theme-color" content="#12161C">
@@ -16,15 +16,18 @@ layout: null
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="Tallyfoot">
 <meta property="og:title" content="How to put a step counter on your Apple Watch face">
-<meta property="og:description" content="Step-by-step guide to adding a step goal complication to your Apple Watch face, why refreshes lag slightly, and free apps without subscriptions.">
-<meta property="og:url" content="{{ "/apple-watch-step-counter" | absolute_url }}">
-<meta property="og:image" content="{{ "/assets/img/og-1200x630.jpg" | absolute_url }}">
+<meta property="og:description" content="How to add a step counter to your Apple Watch face, which models include watchOS 27's built-in Steps complication, and free apps without subscriptions.">
+<meta property="og:url" content="https://tallyfoot.com/apple-watch-step-counter">
+<meta property="og:image" content="https://tallyfoot.com/assets/img/og-1200x630.jpg">
+<meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The Tallyfoot step ring on an Apple Watch face at 8,412 steps, beside the Tallyfoot iPhone app showing a 21-day streak.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="How to put a step counter on your Apple Watch face">
-<meta name="twitter:description" content="Step-by-step guide to adding a step goal complication to your Apple Watch face, why refreshes lag slightly, and free apps without subscriptions.">
-<meta name="twitter:image" content="{{ "/assets/img/og-1200x630.jpg" | absolute_url }}">
+<meta name="twitter:description" content="How to add a step counter to your Apple Watch face, which models include watchOS 27's built-in Steps complication, and free apps without subscriptions.">
+<meta name="twitter:image" content="https://tallyfoot.com/assets/img/og-1200x630.jpg">
+<meta name="twitter:image:alt" content="The Tallyfoot step ring on an Apple Watch face at 8,412 steps, beside the Tallyfoot iPhone app showing a 21-day streak.">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="stylesheet" href="assets/landing.css">
@@ -33,9 +36,12 @@ layout: null
   "@context": "https://schema.org",
   "@type": "Article",
   "headline": "How to put a step counter on your Apple Watch face",
-  "description": "How to add a daily step count complication to your Apple Watch face, why watch-face step counts refresh every ~15 minutes, and free apps with no subscription.",
+  "description": "How to add a step counter to your Apple Watch face, which models include watchOS 27's built-in Steps complication, and free apps with no subscription.",
   "url": "https://tallyfoot.com/apple-watch-step-counter",
-  "image": "{{ '/assets/img/og-1200x630.jpg' | absolute_url }}",
+  "mainEntityOfPage": { "@type": "WebPage", "@id": "https://tallyfoot.com/apple-watch-step-counter" },
+  "image": "https://tallyfoot.com/assets/img/og-1200x630.jpg",
+  "datePublished": "2026-11-25",
+  "dateModified": "2026-11-28",
   "author": {
     "@type": "Person",
     "name": "Jeremy Daughhetee"
@@ -44,6 +50,17 @@ layout: null
     "@type": "Person",
     "name": "Jeremy Daughhetee"
   }
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    { "@type": "ListItem", "position": 1, "name": "Tallyfoot", "item": "https://tallyfoot.com/" },
+    { "@type": "ListItem", "position": 2, "name": "Guides", "item": "https://tallyfoot.com/guides/" },
+    { "@type": "ListItem", "position": 3, "name": "How to put a step counter on your Apple Watch face", "item": "https://tallyfoot.com/apple-watch-step-counter" }
+  ]
 }
 </script>
 </head>
@@ -58,17 +75,19 @@ layout: null
 <main>
   <section class="page-intro">
     <h1>How to put a step counter on your Apple Watch face</h1>
-    <p class="lede">Apple Watch tracks your steps all day in Apple Health, but Apple's built-in Activity complication shows Move, Exercise, and Stand rings — not your step count. To see steps on your watch face, you need a third-party complication.</p>
+    <p class="lede">On Apple Watch Series 12 and Ultra 4 running watchOS 27, Apple offers a built-in Steps complication. On earlier Apple Watch models — or if you want a daily step goal ring and streak tracking on any watch — you need a third-party complication.</p>
+    <p class="guide-meta">Updated November 28, 2026</p>
   </section>
 
   <section class="split" aria-labelledby="steps-heading">
     <div class="copy prose">
       <h2 id="steps-heading">Add a step complication to a watch face</h2>
+      <p>According to <a href="https://support.apple.com/guide/watch/whats-new-in-watchos-27-apdb93ea3872/watchos">Apple's watchOS 27 guide</a>, the built-in Steps complication requires an Apple Watch Series 12 or Ultra 4. On Series 11, Series 10, Series 9, SE, and Ultra 1 through 3 — or on any watch if you want a daily step goal ring and streaks — add a third-party step app instead:</p>
       <ol>
-        <li>Install a watchOS step app that offers complications (such as <a href="https://apps.apple.com/app/apple-store/id6830231859?pt=271672&amp;ct=guide-watch-face&amp;mt=8">Tallyfoot</a>) and grant read access to Apple Health Steps and Motion.</li>
+        <li>Install a watchOS step app that offers complications (such as <a href="https://apps.apple.com/app/apple-store/id6830231859?pt=271672&amp;ct=guide-watch-face&amp;mt=8">Tallyfoot</a>, our free app) and grant read access to Apple Health Steps and Motion.</li>
         <li>Press and hold your current Apple Watch face, then tap <strong>Edit</strong>.</li>
         <li>Swipe left to the <strong>Complications</strong> screen and tap a compatible slot (faces like <strong>Modular Duo</strong> or <strong>X-Large</strong> give a step ring the most room).</li>
-        <li>Scroll to the app name, pick the step complication layout you want, and press the Digital Crown to save.</li>
+        <li>Scroll to the app name (or Activity on Series 12 and Ultra 4 for Apple's built-in Steps complication), pick the layout you want, and press the Digital Crown to save.</li>
       </ol>
       <p>If your watch face uses a monochrome or tinted style, watchOS draws every complication in the face's tint color. Full-color faces use the app's own ring color.</p>
     </div>
@@ -127,6 +146,16 @@ layout: null
     <h2 id="streaks-heading">Keeping a step streak without losing it to a sick day</h2>
     <p>One frustration with standard step goals and Apple's native Activity rings is that one day in bed with a cold resets a multi-week streak to zero. In Tallyfoot, six consecutive goal days earn a banked rest day that automatically protects your streak if you miss a day. You can also mark a sick day on any of the last 7 days or set weekly days off in Settings — neither breaks your streak.</p>
     <p>On first launch, Tallyfoot reads your existing step history from Apple Health so your current streak carries over automatically. All data stays on your own devices and never leaves for an external server.</p>
+  </section>
+
+  <section class="prose guide-more" aria-labelledby="more-guides-heading">
+    <h2 id="more-guides-heading">More guides</h2>
+    <ul>
+{%- assign other_guides = site.guides | sort: "date" | reverse %}
+{%- for g in other_guides %}
+      <li><a href="{{ g.url | relative_url }}">{{ g.title | escape }}</a></li>
+{%- endfor %}
+    </ul>
   </section>
 
   <section class="closing" aria-labelledby="closing-heading">

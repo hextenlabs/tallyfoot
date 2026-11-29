@@ -5,10 +5,16 @@ description: Plain guides to tracking daily steps on Apple Watch and iPhone, fro
 lede: Plain answers to the questions people ask about step counts on Apple Watch and iPhone.
 ct: guides-index
 ---
-<ul>
-  <li><a href="{{ "/apple-watch-step-counter" | relative_url }}">How to put a step counter on your Apple Watch face</a></li>
+<ul class="guide-list">
+  <li>
+    <a href="{{ "/apple-watch-step-counter" | relative_url }}">How to put a step counter on your Apple Watch face</a>
+    <p>How to add a daily step count complication to your Apple Watch face, which models include Apple's built-in option, why third-party counts refresh about every 15 minutes, and free apps with no subscription.</p>
+  </li>
 {%- assign guides = site.guides | sort: "date" | reverse %}
 {%- for g in guides %}
-  <li><a href="{{ g.url | relative_url }}">{{ g.title }}</a></li>
+  <li>
+    <a href="{{ g.url | relative_url }}">{{ g.title | escape }}</a>
+    <p>{{ g.description | escape }}</p>
+  </li>
 {%- endfor %}
 </ul>

@@ -1,28 +1,34 @@
 {%- assign store = "https://apps.apple.com/app/apple-store/id6830231859?pt=271672&mt=8&ct=" | append: page.ct -%}
 {%- assign store_html = store | escape -%}
+{%- assign canonical_url = page.url | prepend: "https://tallyfoot.com" -%}
+{%- assign og_image = "https://tallyfoot.com/assets/img/og-1200x630.jpg" -%}
+{%- assign og_image_alt = "The Tallyfoot step ring on an Apple Watch face at 8,412 steps, beside the Tallyfoot iPhone app showing a 21-day streak." -%}
 <!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{ page.title }} — Tallyfoot</title>
+<title>{{ page.title | escape }} — Tallyfoot</title>
 <meta name="description" content="{{ page.description | escape }}">
-<link rel="canonical" href="https://tallyfoot.com{{ page.url }}">
+<link rel="canonical" href="{{ canonical_url }}">
 <meta name="apple-itunes-app" content="app-id=6830231859">
 <meta name="theme-color" content="#12161C">
 <meta name="color-scheme" content="dark">
-<meta property="og:type" content="article">
+<meta property="og:type" content="{% if page.collection == "guides" %}article{% else %}website{% endif %}">
 <meta property="og:site_name" content="Tallyfoot">
 <meta property="og:title" content="{{ page.title | escape }}">
 <meta property="og:description" content="{{ page.description | escape }}">
-<meta property="og:url" content="{{ page.url | absolute_url }}">
-<meta property="og:image" content="{{ "/assets/img/og-1200x630.jpg" | absolute_url }}">
+<meta property="og:url" content="{{ canonical_url }}">
+<meta property="og:image" content="{{ og_image }}">
+<meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="{{ og_image_alt }}">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="{{ page.title | escape }}">
 <meta name="twitter:description" content="{{ page.description | escape }}">
-<meta name="twitter:image" content="{{ "/assets/img/og-1200x630.jpg" | absolute_url }}">
+<meta name="twitter:image" content="{{ og_image }}">
+<meta name="twitter:image:alt" content="{{ og_image_alt }}">
 <link rel="icon" type="image/png" sizes="32x32" href="{{ "/favicon.png" | relative_url }}">
 <link rel="apple-touch-icon" href="{{ "/apple-touch-icon.png" | relative_url }}">
 <link rel="stylesheet" href="{{ "/assets/landing.css" | relative_url }}">
@@ -32,11 +38,32 @@
   "@type": "Article",
   "headline": {{ page.title | jsonify }},
   "description": {{ page.description | jsonify }},
-  "url": {{ page.url | prepend: "https://tallyfoot.com" | jsonify }},
-  "image": {{ "/assets/img/og-1200x630.jpg" | absolute_url | jsonify }},
+  "url": {{ canonical_url | jsonify }},
+  "mainEntityOfPage": { "@type": "WebPage", "@id": {{ canonical_url | jsonify }} },
+  "image": {{ og_image | jsonify }},
   "datePublished": {{ page.date | date: "%Y-%m-%d" | jsonify }},
+  "dateModified": {{ page.updated | default: page.date | date: "%Y-%m-%d" | jsonify }},
   "author": { "@type": "Person", "name": "Jeremy Daughhetee" },
   "publisher": { "@type": "Person", "name": "Jeremy Daughhetee" }
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    { "@type": "ListItem", "position": 1, "name": "Tallyfoot", "item": "https://tallyfoot.com/" },
+    { "@type": "ListItem", "position": 2, "name": "Guides", "item": "https://tallyfoot.com/guides/" },
+    { "@type": "ListItem", "position": 3, "name": {{ page.title | jsonify }}, "item": {{ canonical_url | jsonify }} }
+  ]
+}
+</script>{% else %}<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "CollectionPage",
+  "name": {{ page.title | jsonify }},
+  "description": {{ page.description | jsonify }},
+  "url": {{ canonical_url | jsonify }}
 }
 </script>{% endif %}
 </head>
@@ -50,13 +77,29 @@
 
 <main>
   <section class="page-intro">
-    <h1>{{ page.title }}</h1>
-    <p class="lede">{{ page.lede }}</p>
+    <h1>{{ page.title | escape }}</h1>
+    <p class="lede">{{ page.lede | escape }}</p>
+{%- if page.collection == "guides" %}
+    <p class="guide-meta">{% if page.updated %}Updated {{ page.updated | date: "%B %-d, %Y" }}{% else %}Published {{ page.date | date: "%B %-d, %Y" }}{% endif %}</p>
+{%- endif %}
   </section>
 
   <section class="prose guide-body">
 {{ content | replace: "STORE_URL", store_html }}
   </section>
+
+{%- if page.collection == "guides" %}
+  <section class="prose guide-more" aria-labelledby="more-guides-heading">
+    <h2 id="more-guides-heading">More guides</h2>
+    <ul>
+      <li><a href="{{ "/apple-watch-step-counter" | relative_url }}">How to put a step counter on your Apple Watch face</a></li>
+{%- assign other_guides = site.guides | sort: "date" | reverse %}
+{%- for g in other_guides %}{% unless g.url == page.url %}
+      <li><a href="{{ g.url | relative_url }}">{{ g.title | escape }}</a></li>
+{%- endunless %}{% endfor %}
+    </ul>
+  </section>
+{%- endif %}
 
   <section class="closing" aria-labelledby="closing-heading">
     <h2 id="closing-heading">Try Tallyfoot free on the App Store</h2>

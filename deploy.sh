@@ -22,7 +22,9 @@ elif [ "$mode" = preview ]; then
   src=preview-src
   out=preview-site
   echo "== upload the working tree (tracked + untracked, not ignored) to $host"
-  git ls-files -z -co --exclude-standard | tar --null -cf - -T - | ssh "$host" "
+  git ls-files -z -co --exclude-standard | while IFS= read -r -d '' f; do
+    [ -e "$f" ] && printf '%s\0' "$f"
+  done | tar --null -cf - -T - | ssh "$host" "
     set -e
     rm -rf ~/tallyfoot/$src
     mkdir -p ~/tallyfoot/$src ~/tallyfoot/$out
@@ -89,7 +91,7 @@ fi
 echo "== verify https://$domain via $ip"
 fail=0
 get() {
-  curl -s --max-time 20 --resolve "$domain:443:$ip" "$@" || true
+  curl -s --max-time 20 --retry 2 --retry-delay 1 --retry-all-errors --resolve "$domain:443:$ip" "$@" || true
 }
 check() {
   local code
@@ -106,23 +108,19 @@ pages="$(printf '%s\n' / /privacy /support /press /apple-watch-step-counter $lis
 refs="$(for page in $pages; do
   get "https://$domain$page" | grep -oE '(href|src)="[^"#]+"' | sed -E 's/^(href|src)="//; s/"$//' | while read -r ref; do
     case "$ref" in
-      http*|mailto:*|/*) printf '%s\n' "$ref" ;;
+      "https://$domain/"*) printf '%s\n' "${ref#https://$domain}" ;;
+      "https://$domain") printf '/\n' ;;
+      http*|mailto:*) ;;
+      /*) printf '%s\n' "$ref" ;;
       ./) printf '%s\n' "${page%/*}/" ;;
       *) printf '%s%s\n' "${page%/*}/" "$ref" ;;
     esac
   done || true
 done | sort -u)"
-for path in $pages /robots.txt /sitemap.xml; do
-  check "$path"
-done
-while read -r ref; do
-  case "$ref" in
-    "") ;;
-    "https://$domain/"*) check "${ref#https://$domain}" ;;
-    http*|mailto:*) ;;
-    *) check "$ref" ;;
-  esac
-done <<< "$refs"
+all_paths="$(printf '%s\n' $pages /robots.txt /sitemap.xml $refs | sed '/^$/d' | sort -u)"
+while read -r path; do
+  [ -n "$path" ] && check "$path"
+done <<< "$all_paths"
 if ! get "https://$domain/" | grep -q "https://$domain/assets/img/og-1200x630.jpg"; then
   echo "og:image does not point at $domain"
   fail=1
