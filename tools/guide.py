@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -978,12 +979,19 @@ def extract_guide_slugs_from_pr_files(files: list[dict]) -> list[str]:
 def cmd_publish(args: argparse.Namespace) -> int:
     repo_root = main_repo_root()
     gh = find_cli("gh")
+    repo_nwo = subprocess.check_output(
+        [gh, "repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"],
+        cwd=str(repo_root),
+        text=True,
+        encoding="utf-8",
+    ).strip()
     published_urls: list[str] = []
     worktrees_to_remove: list[Path] = []
+    branches_to_delete: list[str] = []
 
     for pr_num in args.prs:
         view = subprocess.run(
-            [gh, "pr", "view", str(pr_num), "--json", "number,state,isDraft,headRefName,files,url"],
+            [gh, "pr", "view", str(pr_num), "-R", repo_nwo, "--json", "number,state,isDraft,headRefName,files,url"],
             cwd=str(repo_root),
             capture_output=True,
             text=True,
@@ -992,6 +1000,7 @@ def cmd_publish(args: argparse.Namespace) -> int:
         )
         info = json.loads(view.stdout)
         slugs = extract_guide_slugs_from_pr_files(info.get("files") or [])
+        head_branch = info.get("headRefName") or ""
         state = info.get("state")
         if state == "MERGED":
             print(f"PR #{pr_num} already merged ({info.get('url')})")
@@ -1000,26 +1009,31 @@ def cmd_publish(args: argparse.Namespace) -> int:
         else:
             if info.get("isDraft"):
                 print(f"== marking PR #{pr_num} ready for review", file=sys.stderr)
-                subprocess.run([gh, "pr", "ready", str(pr_num)], cwd=str(repo_root), check=True)
+                subprocess.run([gh, "pr", "ready", str(pr_num), "-R", repo_nwo], cwd=str(repo_root), check=True)
             print(f"== squash-merging PR #{pr_num}", file=sys.stderr)
-            subprocess.run(
-                [gh, "pr", "merge", str(pr_num), "--squash", "--delete-branch"],
-                cwd=str(repo_root),
-                check=True,
-            )
+            with tempfile.TemporaryDirectory(prefix="tallyfoot-merge-") as tmp:
+                subprocess.run(
+                    [gh, "pr", "merge", str(pr_num), "-R", repo_nwo, "--squash", "--delete-branch"],
+                    cwd=tmp,
+                    check=True,
+                )
         for slug in slugs:
             published_urls.append(f"https://{INDEXNOW_HOST}/guides/{slug}")
             wt = repo_root.parent / ".worktrees" / repo_root.name / f"guide-{slug}"
             if wt.exists():
                 worktrees_to_remove.append(wt)
+        if head_branch:
+            branches_to_delete.append(head_branch)
 
     print("== updating main checkout", file=sys.stderr)
-    subprocess.run(["git", "-C", str(repo_root), "fetch", "origin", "main"], check=True)
+    subprocess.run(["git", "-C", str(repo_root), "fetch", "--prune", "origin", "main"], check=True)
     subprocess.run(["git", "-C", str(repo_root), "merge", "--ff-only", "origin/main"], check=True)
 
     for wt in worktrees_to_remove:
         print(f"== removing merged worktree {wt}", file=sys.stderr)
         subprocess.run(["git", "-C", str(repo_root), "worktree", "remove", "--force", str(wt)], check=False)
+    for br in branches_to_delete:
+        subprocess.run(["git", "-C", str(repo_root), "branch", "-D", br], capture_output=True, check=False)
 
     qpath = queue_path(args.queue)
     if qpath.is_file():
