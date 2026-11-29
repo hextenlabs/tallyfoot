@@ -186,15 +186,16 @@ def build_factcheck_prompt(guide_text: str, product_facts: str, fetched: list[di
 Your job is to try to REFUTE every factual claim in the draft using ONLY the raw source texts and verified Tallyfoot product facts supplied below. Do not rely on memory or outside assumptions.
 
 ## Rules
-1. List every concrete factual claim in the draft: Apple Watch / watchOS / iOS / Apple Health capabilities, hardware model requirements, UI navigation paths, third-party app features/pricing, and Tallyfoot features/behavior.
-2. Check each claim strictly against the fetched source text and verified Tallyfoot product facts below:
-   - VERIFIED: directly supported by a provided source or verified Tallyfoot fact. Quote or pinpoint the exact backing text in `evidence`.
-   - OVERCLAIMED: goes beyond what the cited source actually says (e.g., states a narrower fact as universal, adds unverified UI steps, conflates models/OS versions, or claims a feature/behavior not confirmed in the text).
-   - UNSUPPORTED: makes a factual claim with no support in any provided source or Tallyfoot fact.
+1. List every substantive factual claim in the draft: Apple Watch / watchOS / iOS / Apple Health capabilities, hardware model requirements, UI navigation paths, third-party app features/pricing, and Tallyfoot features/behavior.
+2. Template syntax note: `[Tallyfoot](STORE_URL)` is a Jekyll build-time token replaced by `_layouts/guide.html` with Tallyfoot's App Store URL (`https://apps.apple.com/app/apple-store/id6830231859?...`), and `{{ "/path" | relative_url }}` is a Jekyll internal link. Do NOT flag `STORE_URL` or Liquid `relative_url` links as unsupported placeholders or broken URLs.
+3. Check each claim against the fetched source text and verified Tallyfoot product facts below:
+   - VERIFIED: supported by a provided source or verified Tallyfoot fact. Quote or pinpoint the backing text in `evidence`.
+   - OVERCLAIMED: substantively goes beyond what the cited source says (e.g., states a narrower fact as universal, invents UI steps or numbers, misstates hardware/OS scope, or claims a feature/behavior not confirmed in the text). Do NOT fail a guide for harmless prose conventions, HTML formatting lost in plain-text extraction, or omitting unrelated edge-case footnotes (e.g., wheelchair Roll ring when discussing Steps).
+   - UNSUPPORTED: makes a substantive factual claim with no support in any provided source or Tallyfoot fact.
    - NEEDS_MANUAL_CHECK: relies on a source whose fetch status is `gated`, `thin`, or `error`, so automated text could not verify it.
-3. Also check the front matter (`title`, `description`, `lede`) for factual claims — not just the body.
-4. Set `verdict` to `"PASS"` ONLY if there are ZERO `OVERCLAIMED` and ZERO `UNSUPPORTED` claims. (`NEEDS_MANUAL_CHECK` alone does not force `FAIL`, but must be surfaced clearly in `summary`.)
-5. If `verdict` is `"FAIL"`, list concrete, surgical edits in `fixes_required` so the writer can narrow or remove every unverified claim.
+4. Also check the front matter (`title`, `description`, `lede`) for factual claims — not just the body.
+5. Set `verdict` to `"PASS"` ONLY if there are ZERO `OVERCLAIMED` and ZERO `UNSUPPORTED` claims. (`NEEDS_MANUAL_CHECK` alone does not force `FAIL`, but must be surfaced clearly in `summary`.)
+6. If `verdict` is `"FAIL"`, list concrete, surgical edits in `fixes_required` so the writer can narrow or remove every unverified claim while keeping natural, non-repetitive prose.
 
 ## Draft Guide Under Review
 

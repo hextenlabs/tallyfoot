@@ -91,6 +91,19 @@ class GuideLintTests(unittest.TestCase):
         )
         self.assertTrue(any("internal DocC json" in p for p in problems), problems)
 
+    def test_internal_tallyfoot_and_regional_apple_sources_fail(self) -> None:
+        problems = self.check_doc(
+            sample_guide(
+                sources=[
+                    "https://support.apple.com/en-us/108779",
+                    "https://tallyfoot.com/apple-watch-step-counter",
+                    "https://support.apple.com/en-euro/guide/watch/apdb93ea3872/watchos",
+                ]
+            )
+        )
+        self.assertTrue(any("internal tallyfoot.com" in p for p in problems), problems)
+        self.assertTrue(any("/en-euro/" in p for p in problems), problems)
+
     def test_too_many_tallyfoot_mentions_fails(self) -> None:
         filler = " ".join(["walk"] * 520)
         body = f"## Answer\n\n{filler} [Tallyfoot](STORE_URL). Tallyfoot and Tallyfoot.\n"

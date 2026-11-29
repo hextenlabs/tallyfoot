@@ -10,6 +10,11 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
 TOOLS_DIR = Path(__file__).resolve().parent
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
@@ -248,6 +253,10 @@ def check_file(path: Path, seen_ct: dict[str, Path]) -> list[str]:
         for s in sources:
             if "/tutorials/data/documentation/" in s and s.endswith(".json"):
                 problems.append(f"sources uses internal DocC json endpoint ({s}); use public doc URL")
+            if re.match(r"^https://(?:www\.)?tallyfoot\.com(?:/|$)", s):
+                problems.append(f"sources lists internal tallyfoot.com URL ({s}); cite external sources only")
+            if "support.apple.com/en-euro/" in s:
+                problems.append(f"sources uses regional /en-euro/ Apple Support URL ({s}); use canonical US/default URL")
         source_set = set(sources)
         for url in INLINE_HTTPS.findall(body):
             if "apps.apple.com" in url:
