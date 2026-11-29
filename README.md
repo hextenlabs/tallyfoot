@@ -31,11 +31,14 @@ To check the live site (sitemap pages and all linked assets) without publishing:
 Guides are Markdown files in `_guides/`, published at `/guides/<slug>`, listed at `/guides/` and in `sitemap.xml`. `tools/guide-brief.md` holds the house rules.
 
 ```
-python -I tools/guide.py draft <slug> --topic "<the question>"   # claude researches and writes it
-python -I tools/guide.py new <slug> --title "<title>"            # empty scaffold to write by hand
-python -I tools/guide.py check [--verify-sources]                # lint every guide
+python -I tools/guide.py queue --sync                                     # list & sync local topic queue
+python -I tools/guide.py next [--slug <slug>] [--reviewer codex|claude]   # draft -> fact-check -> preview -> draft PR
+python -I tools/guide.py draft <slug> --topic "<the question>"            # research and draft one guide locally
+python -I tools/guide.py factcheck _guides/<slug>.md [--reviewer codex]   # adversarial fact-check against fetched sources
+python -I tools/guide.py new <slug> --title "<title>"                     # empty scaffold to write by hand
+python -I tools/guide.py check [--verify-sources]                         # lint every guide
 ```
 
-`draft` gives claude only web search and fetch, reads Tallyfoot facts from the app repo's `docs/store/listing.md` on `origin/main` plus `support.md` and `privacy.md`, and lints the result. Read every draft and open its `sources` before committing: the lint cannot tell a true claim from a false one.
+`draft` gives claude only web search and fetch, reads Tallyfoot facts from the app repo's `docs/store/listing.md` and `docs/OVERVIEW.md` on `origin/main` plus `support.md` and `privacy.md`, and lints the result. `factcheck` fetches every `sources` URL and asks a fresh-context reviewer (`codex` by default) to verify every claim against the raw source text. `next` runs the entire loop in a new git worktree and opens a draft PR with the claim-verification table and preview check results.
 
 Each guide gets its own App Store campaign token, `ct=guide-<slug>`.

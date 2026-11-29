@@ -1,16 +1,23 @@
 import argparse
 import datetime
+import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
 
-SITE = Path(__file__).resolve().parent.parent
+TOOLS_DIR = Path(__file__).resolve().parent
+if str(TOOLS_DIR) not in sys.path:
+    sys.path.insert(0, str(TOOLS_DIR))
+import factcheck  # noqa: E402
+
+SITE = TOOLS_DIR.parent
 GUIDES = SITE / "_guides"
-BRIEF = Path(__file__).resolve().parent / "guide-brief.md"
+BRIEF = TOOLS_DIR / "guide-brief.md"
 APP_REPO = Path(os.environ.get("TALLYFOOT_APP_REPO", r"C:\Data\Repos\Tallyfoot"))
 SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 FRONT = re.compile(r"\A---\n(.*?)\n---\n(.*)\Z", re.S)
@@ -30,6 +37,48 @@ MIN_WORDS, MAX_WORDS = 500, 1500
 MAX_TITLE_LEN = 70
 MAX_TALLYFOOT_MENTIONS = 2
 STATIC_CT_FILES = ("index.html", "press.html", "apple-watch-step-counter.html", "guides/index.html")
+BASH_FALLBACKS = (
+    Path(r"C:\Program Files\Git\bin\bash.exe"),
+    Path(r"C:\Program Files\Git\usr\bin\bash.exe"),
+)
+
+
+def main_repo_root(repo: Path = SITE) -> Path:
+    proc = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    if proc.returncode == 0 and proc.stdout.strip():
+        return Path(proc.stdout.strip()).resolve().parent
+    return repo.resolve()
+
+
+def queue_path(override: str | None = None) -> Path:
+    if override:
+        return Path(override).resolve()
+    env = os.environ.get("TALLYFOOT_QUEUE")
+    if env:
+        return Path(env).resolve()
+    return main_repo_root() / "marketing" / "topics" / "queue.json"
+
+
+def find_cli(name: str) -> str:
+    exe = shutil.which(name)
+    if not exe:
+        raise SystemExit(f"{name!r} CLI not found on PATH")
+    return exe
+
+
+def find_bash() -> str:
+    exe = shutil.which("bash")
+    if exe:
+        return exe
+    for candidate in BASH_FALLBACKS:
+        if candidate.is_file():
+            return str(candidate)
+    raise SystemExit("bash not found on PATH or standard Git Bash locations")
 
 
 def parse_yaml_scalar(raw: str, key: str) -> str:
@@ -118,21 +167,23 @@ def front_matter(text: str) -> tuple[dict, str]:
     return meta, m.group(2)
 
 
-def reserved_cts() -> dict[str, Path]:
+def reserved_cts(site_root: Path = SITE) -> dict[str, Path]:
     seen: dict[str, Path] = {}
     for rel in STATIC_CT_FILES:
-        p = SITE / rel
+        p = site_root / rel
         if p.is_file():
             text = p.read_text(encoding="utf-8")
             for m in CT_ATTR.finditer(text):
                 seen.setdefault(m.group(1), p.resolve())
-    for f in sorted(GUIDES.glob("*.md")):
-        try:
-            meta, _ = front_matter(f.read_text(encoding="utf-8"))
-            if isinstance(meta.get("ct"), str) and meta["ct"]:
-                seen.setdefault(meta["ct"], f.resolve())
-        except ValueError:
-            pass
+    guides_dir = site_root / "_guides"
+    if guides_dir.is_dir():
+        for f in sorted(guides_dir.glob("*.md")):
+            try:
+                meta, _ = front_matter(f.read_text(encoding="utf-8"))
+                if isinstance(meta.get("ct"), str) and meta["ct"]:
+                    seen.setdefault(meta["ct"], f.resolve())
+            except ValueError:
+                pass
     return seen
 
 
@@ -140,6 +191,10 @@ def body_prose(body: str) -> str:
     text = MD_LINK.sub(r"\1", body)
     text = LIQUID_TAG.sub("", text)
     return text
+
+
+def prose_word_count(body: str) -> int:
+    return len(re.findall(r"[A-Za-z0-9']+", body_prose(body)))
 
 
 def check_file(path: Path, seen_ct: dict[str, Path]) -> list[str]:
@@ -221,7 +276,7 @@ def check_file(path: Path, seen_ct: dict[str, Path]) -> list[str]:
         problems.append(f"hype word: {word}")
     if EMOJI.search(prose):
         problems.append("body has an emoji")
-    words = len(re.findall(r"[A-Za-z0-9']+", prose))
+    words = prose_word_count(body)
     if not MIN_WORDS <= words <= MAX_WORDS:
         problems.append(f"body is {words} words; keep it {MIN_WORDS}-{MAX_WORDS}")
     return problems
@@ -230,22 +285,11 @@ def check_file(path: Path, seen_ct: dict[str, Path]) -> list[str]:
 def verify_source_urls(path: Path) -> list[str]:
     problems: list[str] = []
     meta, _ = front_matter(path.read_text(encoding="utf-8"))
-    for url in meta.get("sources") or []:
-        req = urllib.request.Request(
-            url,
-            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=15) as r:
-                final = r.geturl()
-                if r.status >= 400:
-                    problems.append(f"source HTTP {r.status}: {url}")
-                elif "verify-human" in final:
-                    print(f"     note: {url} redirects automated fetches to human-verification gate")
-        except urllib.error.HTTPError as e:
-            problems.append(f"source HTTP {e.code}: {url}")
-        except Exception as e:
-            problems.append(f"source error ({type(e).__name__}): {url}")
+    for item in factcheck.fetch_sources(meta.get("sources") or []):
+        if item["fetch_status"] == "error":
+            problems.append(f"source error ({item['note']}): {item['url']}")
+        elif item["fetch_status"] == "gated":
+            print(f"     note: {item['url']} redirects automated fetches to human-verification gate")
     return problems
 
 
@@ -308,16 +352,20 @@ def cmd_new(args: argparse.Namespace) -> int:
     return 0
 
 
-def app_doc(rel: str) -> str:
-    subprocess.run(["git", "-C", str(APP_REPO), "fetch", "-q", "origin", "main"], check=True)
+def app_doc(rel: str, fetch: bool = True) -> str:
+    if fetch:
+        subprocess.run(["git", "-C", str(APP_REPO), "fetch", "-q", "origin", "main"], check=True)
     return subprocess.run(
         ["git", "-C", str(APP_REPO), "show", f"origin/main:{rel}"],
-        check=True, capture_output=True, text=True, encoding="utf-8",
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
     ).stdout
 
 
-def product_facts() -> str:
-    listing = app_doc("docs/store/listing.md")
+def product_facts(site_root: Path = SITE) -> str:
+    listing = app_doc("docs/store/listing.md", fetch=True)
     head = listing.split("## What's New", 1)[0].strip()
     review_notes = ""
     if "## App Review notes" in listing:
@@ -325,11 +373,20 @@ def product_facts() -> str:
         idx = notes_part.find("1. Purpose and audience:")
         if idx >= 0:
             review_notes = notes_part[idx:].strip()
-    support = (SITE / "support.md").read_text(encoding="utf-8").strip()
-    privacy = (SITE / "privacy.md").read_text(encoding="utf-8").strip()
+    overview = ""
+    try:
+        ov_text = app_doc("docs/OVERVIEW.md", fetch=False)
+        m = re.search(r"(\*\*Platform limits\*\*.*?)(?:\n\*\*App Review|\Z)", ov_text, re.S)
+        if m:
+            overview = m.group(1).strip()
+    except subprocess.CalledProcessError:
+        pass
+    support = (site_root / "support.md").read_text(encoding="utf-8").strip()
+    privacy = (site_root / "privacy.md").read_text(encoding="utf-8").strip()
     parts = [
         "### App Store listing\n\n" + head,
         "### Verified app behavior (from App Review notes)\n\n" + review_notes if review_notes else "",
+        "### Developer-measured platform behavior (from Tallyfoot engineering notes)\n\n" + overview if overview else "",
         "### Support page facts\n\n" + support,
         "### Privacy policy facts\n\n" + privacy,
     ]
@@ -346,35 +403,50 @@ def extract_draft_markdown(raw: str) -> str | None:
     return doc + "\n"
 
 
-def existing_titles() -> list[str]:
+def existing_titles(site_root: Path = SITE) -> list[str]:
     titles = ["How to put a step counter on your Apple Watch face (/apple-watch-step-counter)"]
-    for f in sorted(GUIDES.glob("*.md")):
-        try:
-            titles.append(f"{front_matter(f.read_text(encoding='utf-8'))[0].get('title')} (/guides/{f.stem})")
-        except ValueError:
-            pass
+    guides_dir = site_root / "_guides"
+    if guides_dir.is_dir():
+        for f in sorted(guides_dir.glob("*.md")):
+            try:
+                titles.append(f"{front_matter(f.read_text(encoding='utf-8'))[0].get('title')} (/guides/{f.stem})")
+            except ValueError:
+                pass
     return titles
 
 
-def cmd_draft(args: argparse.Namespace) -> int:
-    if not SLUG.match(args.slug):
-        print(f"slug {args.slug!r} must be lowercase words joined by hyphens")
-        return 2
-    path = GUIDES / f"{args.slug}.md"
-    if path.exists() and not args.force:
-        print(f"{path} already exists; pass --force to replace it")
-        return 1
-    token = ct_for(args.slug, args.ct)
-    seen = reserved_cts()
-    if token in seen and seen[token] != path.resolve():
-        print(f"ct {token!r} is already used by {seen[token].name}; pass --ct guide-<other>")
-        return 2
-    facts = product_facts()
-    today = datetime.date.today().isoformat()
-    prompt = f"""You are writing one guide page for tallyfoot.com, the site for Tallyfoot, our free step-goal app for Apple Watch and iPhone.
+def run_claude_writer(prompt: str, timeout: int = 1200) -> str:
+    exe = find_cli("claude")
+    result = subprocess.run(
+        [exe, "-p", "--output-format", "text", "--allowedTools", "WebSearch", "WebFetch"],
+        input=prompt,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout,
+    )
+    if result.returncode != 0:
+        raise RuntimeError((result.stderr or result.stdout).strip() or f"claude exited {result.returncode}")
+    doc = extract_draft_markdown(result.stdout)
+    if doc is None:
+        raise RuntimeError("draft has no front matter:\n" + result.stdout.strip()[:1200])
+    return doc
 
-Topic: {args.topic}
 
+def build_draft_prompt(
+    topic: str,
+    token: str,
+    today: str,
+    facts: str,
+    existing: list[str],
+    notes: str = "",
+) -> str:
+    notes_block = f"\n## Editorial angle & focus notes\n\n{notes.strip()}\n" if notes.strip() else ""
+    return f"""You are writing one guide page for tallyfoot.com, the site for Tallyfoot, our free step-goal app for Apple Watch and iPhone.
+
+Topic: {topic}
+{notes_block}
 Follow this brief exactly:
 
 {BRIEF.read_text(encoding="utf-8")}
@@ -385,11 +457,11 @@ Follow this brief exactly:
 
 ## Guides that already exist (do not repeat them; link one with {{ "/path" | relative_url }} where helpful)
 
-{chr(10).join("- " + t for t in existing_titles())}
+{chr(10).join("- " + t for t in existing)}
 
 ## Research
 
-Use WebSearch and WebFetch now to confirm every claim about Apple Watch, iPhone, Apple Health, and any other app you name. Prefer support.apple.com and each app's own App Store page or site. Leave out anything you cannot confirm.
+Use WebSearch and WebFetch now to confirm every claim about Apple Watch, iPhone, Apple Health, and any other app you name. Prefer support.apple.com and each app's own App Store page or site. Avoid citing pages behind human-verification gates when official support.apple.com pages cover the same point. Leave out anything you cannot confirm.
 
 ## Output
 
@@ -406,45 +478,476 @@ sources:
   - <each public https URL you fetched and relied on, one per line>
 ---
 """
-    print(f"== drafting {path.name} with claude (web research on, no file access)", file=sys.stderr)
-    result = subprocess.run(
-        ["claude", "-p", "--output-format", "text", "--allowedTools", "WebSearch", "WebFetch"],
-        input=prompt, capture_output=True, text=True, encoding="utf-8", timeout=args.timeout,
+
+
+def build_revision_prompt(
+    current_doc: str,
+    issues: list[str],
+    facts: str,
+    reason: str,
+) -> str:
+    issue_lines = "\n".join(f"- {item}" for item in issues)
+    return f"""Revise this draft guide for tallyfoot.com to fix EVERY issue listed below ({reason}).
+
+Follow this brief strictly:
+
+{BRIEF.read_text(encoding="utf-8")}
+
+## Verified Tallyfoot product facts
+
+{facts}
+
+## Issues to fix
+
+{issue_lines}
+
+## Current Draft
+
+{current_doc}
+
+## Instructions
+
+Use WebSearch and WebFetch only if needed to confirm a claim or replace a weak source. Narrow or delete any claim you cannot directly back up from a fetched public source or the verified Tallyfoot facts above. Keep the same `ct` and `date` front matter values.
+
+Reply with the complete revised Markdown file and nothing else: no preamble, no code fence.
+"""
+
+
+def draft_and_lint(
+    path: Path,
+    topic: str,
+    token: str,
+    site_root: Path,
+    facts: str,
+    notes: str = "",
+    timeout: int = 1200,
+) -> list[str]:
+    today = datetime.date.today().isoformat()
+    prompt = build_draft_prompt(
+        topic=topic,
+        token=token,
+        today=today,
+        facts=facts,
+        existing=existing_titles(site_root),
+        notes=notes,
     )
-    if result.returncode != 0:
-        print(result.stderr or result.stdout)
-        return result.returncode
-    doc = extract_draft_markdown(result.stdout)
-    if doc is None:
-        print("draft has no front matter; raw output follows\n")
-        print(result.stdout.strip())
-        return 1
-    GUIDES.mkdir(exist_ok=True)
+    print(f"== drafting {path.name} with claude (web research on, no file access)", file=sys.stderr)
+    doc = run_claude_writer(prompt, timeout=timeout)
+    path.parent.mkdir(exist_ok=True)
     path.write_text(doc, encoding="utf-8", newline="\n")
+
+    problems = check_file(path.resolve(), reserved_cts(site_root))
+    if problems:
+        print(f"== lint found {len(problems)} issue(s); running 1 automatic lint-repair pass", file=sys.stderr)
+        repair_prompt = build_revision_prompt(doc, problems, facts, reason="lint failures")
+        doc = run_claude_writer(repair_prompt, timeout=timeout)
+        path.write_text(doc, encoding="utf-8", newline="\n")
+        problems = check_file(path.resolve(), reserved_cts(site_root))
+    return problems
+
+
+def cmd_draft(args: argparse.Namespace) -> int:
+    if not SLUG.match(args.slug):
+        print(f"slug {args.slug!r} must be lowercase words joined by hyphens")
+        return 2
+    path = GUIDES / f"{args.slug}.md"
+    if path.exists() and not args.force:
+        print(f"{path} already exists; pass --force to replace it")
+        return 1
+    token = ct_for(args.slug, args.ct)
+    seen = reserved_cts()
+    if token in seen and seen[token] != path.resolve():
+        print(f"ct {token!r} is already used by {seen[token].name}; pass --ct guide-<other>")
+        return 2
+    facts = product_facts()
+    try:
+        problems = draft_and_lint(
+            path=path,
+            topic=args.topic,
+            token=token,
+            site_root=SITE,
+            facts=facts,
+            notes=args.notes or "",
+            timeout=args.timeout,
+        )
+    except RuntimeError as e:
+        print(e)
+        return 1
     print(path)
+    if problems:
+        print(f"FAIL {path.name}")
+        for p in problems:
+            print(f"     - {p}")
+        return 1
     return cmd_check(argparse.Namespace(files=[str(path)], verify_sources=args.verify_sources))
 
 
+def run_factcheck_file(
+    path: Path,
+    facts: str,
+    reviewer: str = "codex",
+    timeout: int = 600,
+) -> tuple[dict, list[dict], str]:
+    text = path.read_text(encoding="utf-8")
+    meta, _ = front_matter(text)
+    urls = meta.get("sources") or []
+    print(f"== fetching {len(urls)} source URL(s) for adversarial fact-check", file=sys.stderr)
+    fetched = factcheck.fetch_sources(urls)
+    prompt = factcheck.build_factcheck_prompt(text, facts, fetched)
+    print(f"== running fresh-context adversarial fact-check with {reviewer}", file=sys.stderr)
+    result = factcheck.run_reviewer(prompt, reviewer=reviewer, timeout=timeout)
+    report_md = factcheck.format_markdown_report(result, fetched, reviewer)
+    return result, fetched, report_md
+
+
+def cmd_factcheck(args: argparse.Namespace) -> int:
+    path = Path(args.file).resolve()
+    if not path.is_file():
+        print(f"file not found: {path}")
+        return 2
+    facts = product_facts()
+    try:
+        result, fetched, report_md = run_factcheck_file(
+            path=path,
+            facts=facts,
+            reviewer=args.reviewer,
+            timeout=args.timeout,
+        )
+    except Exception as e:
+        print(f"fact-check failed: {e}", file=sys.stderr)
+        return 1
+    if args.json_out:
+        Path(args.json_out).write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    if args.md_out:
+        Path(args.md_out).write_text(report_md, encoding="utf-8")
+    print(report_md)
+    return 0 if result["verdict"] == "PASS" else 1
+
+
+def load_queue(qpath: Path) -> dict:
+    if not qpath.is_file():
+        raise SystemExit(f"topic queue not found: {qpath}")
+    return json.loads(qpath.read_text(encoding="utf-8"))
+
+
+def save_queue(qpath: Path, data: dict) -> None:
+    qpath.parent.mkdir(parents=True, exist_ok=True)
+    qpath.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def published_slugs_from_git(repo_root: Path) -> set[str]:
+    proc = subprocess.run(
+        ["git", "-C", str(repo_root), "ls-tree", "--name-only", "origin/main", "_guides/"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    slugs: set[str] = set()
+    if proc.returncode == 0:
+        for line in proc.stdout.splitlines():
+            p = Path(line.strip())
+            if p.suffix == ".md":
+                slugs.add(p.stem)
+    return slugs
+
+
+def sync_queue_data(data: dict, published_slugs: set[str]) -> bool:
+    changed = False
+    for item in data.get("topics", []):
+        if item.get("slug") in published_slugs and item.get("status") != "published":
+            item["status"] = "published"
+            changed = True
+    return changed
+
+
+def select_next_topic(data: dict, slug: str | None = None) -> dict:
+    topics = data.get("topics", [])
+    if slug:
+        for item in topics:
+            if item.get("slug") == slug:
+                return item
+        raise SystemExit(f"slug {slug!r} not found in queue")
+    queued = [t for t in topics if t.get("status") == "queued"]
+    if not queued:
+        raise SystemExit("no queued topics remaining in queue.json")
+    queued.sort(key=lambda t: (t.get("priority", 999), t.get("slug", "")))
+    return queued[0]
+
+
+def cmd_queue(args: argparse.Namespace) -> int:
+    qpath = queue_path(args.queue)
+    data = load_queue(qpath)
+    if args.sync:
+        repo_root = main_repo_root()
+        subprocess.run(["git", "-C", str(repo_root), "fetch", "-q", "origin", "main"], check=True)
+        if sync_queue_data(data, published_slugs_from_git(repo_root)):
+            save_queue(qpath, data)
+            print(f"synced {qpath}")
+    topics = sorted(data.get("topics", []), key=lambda t: (t.get("priority", 999), t.get("slug", "")))
+    print(f"Queue: {qpath}")
+    print(f"{'Pri':>3}  {'Status':<10}  {'Cluster':<9}  {'Fit':<7}  {'Slug':<42}  Topic")
+    print("-" * 120)
+    for t in topics:
+        pr = f" [{t['pr_url']}]" if t.get("pr_url") else ""
+        print(
+            f"{t.get('priority', 0):>3}  {t.get('status', ''):<10}  {t.get('cluster', ''):<9}  "
+            f"{t.get('tallyfoot_fit', ''):<7}  {t.get('slug', ''):<42}  {t.get('topic', '')}{pr}"
+        )
+    return 0
+
+
+def verify_privacy_support_unchanged(preview_dir: Path) -> list[str]:
+    problems: list[str] = []
+    for name in ("privacy", "support"):
+        local_file = preview_dir / f"{name}.html"
+        if not local_file.is_file():
+            problems.append(f"preview missing {name}.html")
+            continue
+        try:
+            req = urllib.request.Request(f"https://tallyfoot.com/{name}", headers={"User-Agent": factcheck.UA})
+            live_bytes = urllib.request.urlopen(req, timeout=15).read()
+        except Exception as e:
+            problems.append(f"could not fetch live https://tallyfoot.com/{name}: {e}")
+            continue
+        local_bytes = local_file.read_bytes()
+        if live_bytes != local_bytes:
+            problems.append(f"{name}.html differs from live tallyfoot.com ({len(local_bytes)} vs {len(live_bytes)} bytes)")
+    return problems
+
+
+def cmd_next(args: argparse.Namespace) -> int:
+    repo_root = main_repo_root()
+    qpath = queue_path(args.queue)
+    data = load_queue(qpath)
+
+    print("== fetching origin/main and syncing topic queue", file=sys.stderr)
+    subprocess.run(["git", "-C", str(repo_root), "fetch", "-q", "origin", "main"], check=True)
+    if sync_queue_data(data, published_slugs_from_git(repo_root)):
+        save_queue(qpath, data)
+
+    item = select_next_topic(data, args.slug)
+    slug = item["slug"]
+    topic = item["topic"]
+    token = ct_for(slug, item.get("ct"))
+    notes = item.get("notes") or ""
+    branch = f"guide/{slug}"
+    wt_dir = repo_root.parent / ".worktrees" / repo_root.name / f"guide-{slug}"
+
+    if wt_dir.exists():
+        raise SystemExit(f"worktree already exists: {wt_dir} (remove it first or pick another slug)")
+
+    print(f"== creating worktree {wt_dir} on branch {branch} off origin/main", file=sys.stderr)
+    subprocess.run(
+        ["git", "-C", str(repo_root), "worktree", "add", str(wt_dir), "-b", branch, "origin/main"],
+        check=True,
+    )
+
+    guide_file = wt_dir / "_guides" / f"{slug}.md"
+    facts = product_facts(wt_dir)
+
+    lint_problems = draft_and_lint(
+        path=guide_file,
+        topic=topic,
+        token=token,
+        site_root=wt_dir,
+        facts=facts,
+        notes=notes,
+        timeout=args.timeout,
+    )
+    if lint_problems:
+        print(f"FAIL lint after automatic repair on {guide_file.name}:")
+        for p in lint_problems:
+            print(f"  - {p}")
+        return 1
+
+    src_problems = verify_source_urls(guide_file)
+    if src_problems:
+        print(f"FAIL source URL check on {guide_file.name}:")
+        for p in src_problems:
+            print(f"  - {p}")
+        return 1
+
+    fc_result, fc_fetched, fc_report = run_factcheck_file(
+        path=guide_file,
+        facts=facts,
+        reviewer=args.reviewer,
+        timeout=args.fc_timeout,
+    )
+
+    revisions_used = 0
+    while fc_result["verdict"] != "PASS" and revisions_used < args.max_revisions:
+        revisions_used += 1
+        fixes = list(fc_result.get("fixes_required") or [])
+        for c in fc_result.get("claims") or []:
+            if c.get("status") in ("OVERCLAIMED", "UNSUPPORTED"):
+                fixes.append(f"[{c['status']}] {c['claim']} — {c['evidence']}")
+        print(f"== fact-check FAIL; running revision pass {revisions_used}/{args.max_revisions}", file=sys.stderr)
+        rev_prompt = build_revision_prompt(
+            guide_file.read_text(encoding="utf-8"),
+            fixes or ["Narrow or remove unsupported claims so every claim matches its cited source."],
+            facts,
+            reason=f"adversarial fact-check ({args.reviewer}) findings",
+        )
+        revised = run_claude_writer(rev_prompt, timeout=args.timeout)
+        guide_file.write_text(revised, encoding="utf-8", newline="\n")
+        lint_problems = check_file(guide_file.resolve(), reserved_cts(wt_dir))
+        if lint_problems:
+            repair_prompt = build_revision_prompt(revised, lint_problems, facts, reason="lint failures after revision")
+            revised = run_claude_writer(repair_prompt, timeout=args.timeout)
+            guide_file.write_text(revised, encoding="utf-8", newline="\n")
+            lint_problems = check_file(guide_file.resolve(), reserved_cts(wt_dir))
+            if lint_problems:
+                print("FAIL lint after fact-check revision:")
+                for p in lint_problems:
+                    print(f"  - {p}")
+                return 1
+        fc_result, fc_fetched, fc_report = run_factcheck_file(
+            path=guide_file,
+            facts=facts,
+            reviewer=args.reviewer,
+            timeout=args.fc_timeout,
+        )
+
+    preview_summary = "Skipped (`--no-preview`)"
+    if not args.no_preview:
+        bash = find_bash()
+        print("== running deploy.sh --build-only preview & site check", file=sys.stderr)
+        prev = subprocess.run(
+            [bash, str(wt_dir / "deploy.sh"), "--build-only"],
+            cwd=str(wt_dir),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=300,
+        )
+        if prev.returncode != 0:
+            print(prev.stdout)
+            print(prev.stderr, file=sys.stderr)
+            return 1
+        checked_line = next((l.strip() for l in prev.stdout.splitlines() if l.strip().startswith("checked ")), "ok")
+        ps_problems = verify_privacy_support_unchanged(wt_dir / "_preview")
+        if ps_problems:
+            print("FAIL DESIGN.md invariant:")
+            for p in ps_problems:
+                print(f"  - {p}")
+            return 1
+        preview_summary = f"PASS (`{checked_line}`; `privacy.html` and `support.html` byte-identical to live)"
+
+    meta, body = front_matter(guide_file.read_text(encoding="utf-8"))
+    words = prose_word_count(body)
+    title = meta.get("title", topic)
+    verdict = fc_result["verdict"]
+
+    subprocess.run(["git", "-C", str(wt_dir), "add", f"_guides/{slug}.md"], check=True)
+    subprocess.run(["git", "-C", str(wt_dir), "commit", "-m", f"Add guide: {title}"], check=True)
+
+    pr_url = None
+    if not args.no_pr:
+        print(f"== pushing branch {branch} and opening draft PR", file=sys.stderr)
+        subprocess.run(["git", "-C", str(wt_dir), "push", "-u", "origin", branch], check=True)
+        gh = find_cli("gh")
+        verdict_tag = "PASS" if verdict == "PASS" else "NEEDS HUMAN FIX"
+        pr_title = f"Guide: {title}"
+        if verdict != "PASS":
+            pr_title = f"[NEEDS FIX] {pr_title}"
+        pr_body = f"""## New Guide Draft
+
+- **Target URL:** `https://tallyfoot.com/guides/{slug}`
+- **Campaign token:** `ct={token}`
+- **Prose word count:** {words} words
+- **Lint (`guide.py check --verify-sources`):** PASS
+- **Preview build (`deploy.sh --build-only`):** {preview_summary}
+- **Fact-check status:** `{verdict_tag}` (revisions used: {revisions_used}/{args.max_revisions})
+
+{fc_report}
+
+---
+
+### Publish after review
+Merge this PR to `main`, then deploy `tallyfoot.com`:
+```powershell
+git -C C:\\Data\\Repos\\tallyfoot-site fetch origin main
+git -C C:\\Data\\Repos\\tallyfoot-site merge --ff-only origin/main
+& "C:\\Program Files\\Git\\bin\\bash.exe" C:\\Data\\Repos\\tallyfoot-site\\deploy.sh
+```
+"""
+        pr_proc = subprocess.run(
+            [gh, "pr", "create", "--draft", "--base", "main", "--head", branch, "--title", pr_title, "--body", pr_body],
+            cwd=str(wt_dir),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=True,
+        )
+        pr_url = pr_proc.stdout.strip().splitlines()[-1].strip()
+        item["status"] = "pr-open"
+        item["pr_url"] = pr_url
+        item["last_run"] = datetime.date.today().isoformat()
+        item["factcheck_verdict"] = verdict
+        save_queue(qpath, data)
+    else:
+        item["last_run"] = datetime.date.today().isoformat()
+        item["factcheck_verdict"] = verdict
+        save_queue(qpath, data)
+
+    print("\n" + fc_report)
+    print(f"Worktree: {wt_dir}")
+    print(f"Guide:    {guide_file}")
+    if pr_url:
+        print(f"Draft PR: {pr_url}")
+    return 0 if verdict == "PASS" else 1
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(prog="guide", description="Write and check tallyfoot.com guides.")
+    parser = argparse.ArgumentParser(prog="guide", description="Write, fact-check, and queue tallyfoot.com guides.")
     sub = parser.add_subparsers(dest="cmd", required=True)
+
     p = sub.add_parser("new", help="scaffold an empty guide")
     p.add_argument("slug")
     p.add_argument("--title", required=True)
     p.add_argument("--ct", help="campaign token, guide-<name>, at most 30 chars")
     p.set_defaults(func=cmd_new)
+
     p = sub.add_parser("draft", help="have claude research and write a guide")
     p.add_argument("slug")
     p.add_argument("--topic", required=True)
+    p.add_argument("--notes", help="optional editorial angle notes")
     p.add_argument("--force", action="store_true")
     p.add_argument("--ct", help="campaign token, guide-<name>, at most 30 chars")
     p.add_argument("--timeout", type=int, default=1200)
     p.add_argument("--verify-sources", action="store_true", help="HTTP-check every source URL after drafting")
     p.set_defaults(func=cmd_draft)
+
     p = sub.add_parser("check", help="lint guides (all of them by default)")
     p.add_argument("files", nargs="*")
     p.add_argument("--verify-sources", action="store_true", help="HTTP-check every source URL")
     p.set_defaults(func=cmd_check)
+
+    p = sub.add_parser("factcheck", help="adversarially fact-check a guide against its fetched sources")
+    p.add_argument("file", help="path to _guides/<slug>.md")
+    p.add_argument("--reviewer", choices=("codex", "claude"), default="codex")
+    p.add_argument("--timeout", type=int, default=600)
+    p.add_argument("--json-out", help="optional path to save structured JSON verdict")
+    p.add_argument("--md-out", help="optional path to save Markdown report")
+    p.set_defaults(func=cmd_factcheck)
+
+    p = sub.add_parser("queue", help="list or sync the local topic queue")
+    p.add_argument("--queue", help="path to queue.json (defaults to <main-repo>/marketing/topics/queue.json)")
+    p.add_argument("--sync", action="store_true", help="mark guides present on origin/main as published")
+    p.set_defaults(func=cmd_queue)
+
+    p = sub.add_parser("next", help="end-to-end: pop next queued topic, draft, fact-check, preview, open draft PR")
+    p.add_argument("--slug", help="run a specific slug from queue.json instead of highest-priority queued")
+    p.add_argument("--queue", help="path to queue.json")
+    p.add_argument("--reviewer", choices=("codex", "claude"), default="codex")
+    p.add_argument("--max-revisions", type=int, default=1)
+    p.add_argument("--timeout", type=int, default=1200)
+    p.add_argument("--fc-timeout", type=int, default=600)
+    p.add_argument("--no-preview", action="store_true", help="skip deploy.sh --build-only preview build")
+    p.add_argument("--no-pr", action="store_true", help="skip pushing branch and opening draft GitHub PR")
+    p.set_defaults(func=cmd_next)
+
     args = parser.parse_args()
     return args.func(args)
 

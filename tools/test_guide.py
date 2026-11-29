@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import factcheck
 import guide
 
 
@@ -116,6 +117,66 @@ class GuideLintTests(unittest.TestCase):
     def test_existing_live_guide_passes(self) -> None:
         live = guide.GUIDES / "apple-watch-vs-iphone-steps.md"
         self.assertEqual(guide.check_file(live.resolve(), guide.reserved_cts()), [])
+
+
+class FactCheckAndQueueTests(unittest.TestCase):
+    def test_html_to_text_starts_at_h1_past_large_toc(self) -> None:
+        toc = "<div>" + ("TOC link " * 500) + "</div>"
+        article = "<h1>Real Article Title</h1><p>" + ("Important Apple Support detail. " * 25) + "</p>"
+        extracted = factcheck.html_to_text(f"<html><body>{toc}{article}</body></html>")
+        self.assertTrue(extracted.startswith("Real Article Title"), extracted[:100])
+        self.assertIn("Important Apple Support detail.", extracted)
+        self.assertNotIn("TOC link", extracted)
+
+    def test_parse_json_forces_fail_when_overclaimed_present(self) -> None:
+        raw = """```json
+        {
+          "verdict": "PASS",
+          "summary": "Looks okay.",
+          "claims": [
+            {"claim": "All watches have it", "status": "OVERCLAIMED", "source": "https://apple.com", "evidence": "Only Series 12"}
+          ],
+          "fixes_required": ["Limit to Series 12 and Ultra 4"]
+        }
+        ```"""
+        parsed = factcheck.parse_json_response(raw)
+        self.assertEqual(parsed["verdict"], "FAIL")
+
+    def test_format_markdown_report_lists_gated_sources_and_claims(self) -> None:
+        result = {
+            "verdict": "PASS",
+            "summary": "All fetched claims match.",
+            "claims": [
+                {"claim": "Needs Series 12", "status": "VERIFIED", "source": "https://support.apple.com/a", "evidence": "Matches text"},
+                {"claim": "Forum note", "status": "NEEDS_MANUAL_CHECK", "source": "https://developer.apple.com/forums/1", "evidence": "Gated"},
+            ],
+            "fixes_required": [],
+        }
+        fetched = [
+            {"url": "https://support.apple.com/a", "fetch_status": "ok", "note": "5000 chars"},
+            {"url": "https://developer.apple.com/forums/1", "fetch_status": "gated", "note": "verify-human"},
+        ]
+        md = factcheck.format_markdown_report(result, fetched, reviewer="codex")
+        self.assertIn("Verdict:** `PASS`", md)
+        self.assertIn("Sources fetched cleanly:** 1/2", md)
+        self.assertIn("verify-human", md)
+        self.assertIn("| `VERIFIED` | Needs Series 12 |", md)
+
+    def test_queue_sync_and_selection(self) -> None:
+        data = {
+            "topics": [
+                {"slug": "already-done", "priority": 1, "status": "queued", "topic": "Old"},
+                {"slug": "second-up", "priority": 3, "status": "queued", "topic": "Second"},
+                {"slug": "first-up", "priority": 2, "status": "queued", "topic": "First"},
+            ]
+        }
+        changed = guide.sync_queue_data(data, {"already-done"})
+        self.assertTrue(changed)
+        self.assertEqual(data["topics"][0]["status"], "published")
+        picked = guide.select_next_topic(data)
+        self.assertEqual(picked["slug"], "first-up")
+        specific = guide.select_next_topic(data, slug="second-up")
+        self.assertEqual(specific["slug"], "second-up")
 
 
 if __name__ == "__main__":
